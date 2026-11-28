@@ -1,46 +1,56 @@
 # Architecture
 
-## Component boundaries
+## Components
 
-- **React UI (`apps/desktop/src`)** renders the desktop experience and submits explicit user actions through typed Tauri commands. It owns only view state. It cannot assign a task status directly.
-- **Office scene (`packages/office-3d`)** owns procedural Three.js geometry and camera controls. It receives employee profiles and selection callbacks; it has no persistence or network dependency.
-- **Shared contracts (`packages/contracts`)** defines task states, permitted transitions, event names, workflow-plan types, provider status, employees, tasks and artifacts.
-- **Rust core (`apps/desktop/src-tauri`)** owns lifecycle, SQLite migrations and repository commands. It seeds organization data and creates drafts. `runtime_request` starts an optional Python worker for one bounded request, passes the app database/output paths as environment, writes one JSONL request to stdin, reads one response from stdout, and never logs the payload. The worker source is bundled as a Tauri resource.
-- **SQLite (`migrations`)** is local. Migration 0001 defines organizations, departments, employees, projects, tasks/dependencies, messages, artifacts, agent runs, approvals, settings and audit events. Migration 0002 adds task parent links and workflow-plan records. The native core records applied migration versions in `schema_migrations`.
-- **Python runtime (`backend`)** handles provider calls and the manager/specialist workflow. It uses the same SQLite file as a backend repository, and receives only a validated method payload. The worker accepts a fixed method allowlist and does not expose arbitrary shell or filesystem methods.
+- **React UI (`apps/desktop/src`)** renders screens, collects settings, and invokes typed Tauri commands. It does not directly update task state or read local workspace files.
+- **3D office (`packages/office-3d`)** renders the room, employees, work state, and recent conversations. It has no persistence or provider access.
+- **Shared contracts (`packages/contracts`)** defines task, employee, provider, workflow, and message data shared by frontend packages.
+- **Tauri/Rust core (`apps/desktop/src-tauri`)** owns the desktop lifecycle, local database initialization, migrations, and native IPC. Runtime requests spawn the Python worker from the development checkout or packaged resources.
+- **Python runtime (`backend`)** handles the method allowlist, SQLite repository, provider adapters, manager orchestration, and bounded artifact generation.
+- **SQLite (`migrations`)** stores tasks, workflow plans, agent runs, provider settings, communication, artifacts, and activity events. Migrations are versioned through `0004_multi_provider_delivery.sql`.
 
-## Data flow
+## Runtime flow
 
 ```text
-React action → typed Tauri command → Rust process boundary → Python JSONL worker
-                                                        ├── repository → local SQLite
-                                                        ├── provider adapter → configured endpoint
-                                                        └── artifact writer → app-data/artifacts
+React UI
+  └─ Tauri command / runtime_request
+       ├─ Rust native layer ── local SQLite
+       └─ one-request Python worker
+            ├─ manager and specialist orchestration
+            ├─ selected provider API
+            ├─ local SQLite repository
+            └─ app-data/artifacts output directory
 ```
 
-The Python worker is optional. The desktop remains available without Python or credentials; AI actions return a clear runtime error until configured. Provider configuration stores only label, endpoint, model and whether authentication is required. API credentials go to the OS keyring and the backend refuses keyrings below the secure-backend threshold. The OpenAI-compatible adapter accepts HTTPS remote endpoints and HTTP only for loopback hosts. Errors omit response bodies and authorization headers.
+The Python process accepts one bounded JSONL request and returns one response. Standard output is protocol-only. Diagnostics go to the runtime log without prompts, provider response bodies, or credentials.
 
-## Manager-to-specialist flow
+## Workflow and communication
 
-1. A CEO-created task starts as `draft` and emits `task_created`.
-2. An explicit **Ask Alex to plan** action sends the task and permitted specialist profiles to the configured model. The planner has no tools. Its JSON is validated: 1–4 items, bounded text, allowed specialist IDs, valid priorities, unique dependencies pointing only to earlier items.
-3. The plan and pending approval are persisted. No subtasks exist until the CEO approves. Rejecting a plan leaves the parent task in `draft`.
-4. Approval transactionally transitions the parent `draft → queued → assigned → running`, creates child assignments `draft → queued → assigned`, stores dependency links and audit events.
-5. An explicit **Run specialist** action reserves an `agent_runs` row, checks dependencies, and sends a bounded role-specific prompt to the provider. The specialist has no tools and returns reviewable Markdown. The only worker filesystem write is a uniquely named file under app-data/artifacts.
-6. The task moves to `needs_review`. The CEO can inspect the file, request a revision with feedback, or approve it. The parent is completed only when all specialist tasks are approved. One retry is allowed after a failed run.
+1. The CEO creates a draft assignment and starts it with Alex.
+2. Alex asks the configured model for a bounded plan. The backend validates worker IDs, assignment count, priority, dependency indexes, and explicit final-deliverable flags.
+3. Alex stores the plan, assigns each task to one or two enabled specialists, and processes assignments in dependency order.
+4. For a paired assignment, the first worker drafts the output. The second worker reviews that draft using its own provider configuration. The handoff and reply are stored in team communication, and the first worker incorporates the review.
+5. Alex records blockers or handoffs in Communications and automatically reviews successful bounded outputs. The parent task completes when all child assignments finish.
+6. Only completed project files explicitly marked final and in the supported final formats appear in Deliverables.
 
-Transitions are enforced in the Python backend repository as well as described in TypeScript. The UI has no generic status setter. The Rust task creation command only creates drafts; future Rust execution commands must preserve the same validation boundary.
+Planning, generation, and coworker replies are model output and are not independently verified. Workers currently have no tools to browse, modify the user's local source checkout, execute commands, or run tests.
 
-## Provider adapter
+## Provider adapters
 
-`backend/providers/openai_compatible.py` provides chat completions and JSON-object mode for compatible providers such as local inference endpoints. It does not claim universal feature support, tool calling, streaming, vision, or capability discovery. Request deadlines and response sizes are bounded. It sends JSON requests with a bearer credential only when the provider requires one. The keyring implementation uses the selected OS backend and has no plaintext fallback.
+Provider profiles are stored in local settings. Employees may select a profile and optional model override; workers without a selection use the default. The adapter supports:
 
-## Local IPC contract v1
+- OpenAI-compatible chat completions for OpenAI, NVIDIA NIM, Ollama, LM Studio, and compatible endpoints.
+- Anthropic Messages API.
+- Gemini `generateContent` API.
 
-One JSON object per line over child stdin/stdout. Requests are `{id, method, payload}`. Responses are `{id, ok, result}` or `{id, ok:false, error:{code,message}}`. Stdout is protocol-only; worker diagnostics contain only exception class and go to stderr. Supported methods are provider configure/status/test, manager plan/resolve-plan, task execute/review/retry, artifact read, task list, and activity list.
+The adapter bounds time, response size, and generated output. Remote endpoints must use HTTPS; HTTP is accepted for loopback hosts. Provider-specific capabilities differ, and a successful connection test does not imply support for every feature.
 
-## Security boundaries and limitations
+## Credential and process boundaries
 
-The current generation flow creates review files only. The worker has no browser, shell, source-file, or test tools. Assignment content is untrusted data in prompts; JSON is validated and model output is never executed. Credentials do not enter logs, SQLite or provider-error text. Activity payloads omit user prompts and generated content. Human approval is required before delegation and before task completion.
+API keys travel through local IPC and are stored through the OS credential-store backend. They are not stored in SQLite, passed into task prompts, or logged. There is no plaintext fallback.
 
-The child process currently runs with the same Windows user rights as NexKore. There is not yet OS sandboxing, cancellation, a long-lived supervisor, explicit task budgets beyond request/output limits, or arbitrary tool permission grants. Add those controls before introducing filesystem, web, code or shell tools.
+The worker's supported filesystem output is restricted by application logic to the app-data artifacts directory. It has no shell, web, source-editing, or arbitrary filesystem methods. However, the Python child runs with the same operating-system account rights as NexKore. OS-level sandboxing, cancellation, and long-running process supervision are not yet implemented.
+
+## Database and artifact behavior
+
+Migration 0004 adds `worker_ids_json` and `is_final_deliverable` to tasks and provider selection to agent profiles. Older task records are not inferred to be final from their titles. The app generates `.docx`, `.xlsx`, and web-source `.zip` files in the managed artifact directory and records their MIME types and paths in SQLite.

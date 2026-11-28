@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Rockstar-Dev-Tamil/NexKore/security/advisories/new
+    about: Report vulnerabilities privately; do not use public issues.
+  - name: Documentation and roadmap
+    url: https://github.com/Rockstar-Dev-Tamil/NexKore/tree/main/docs
+    about: Check current setup guidance, limitations, and planned milestones.

@@ -1,76 +1,78 @@
 # NexKore
 
-NexKore is a local-first AI workforce desktop. Alex is the CEO's single point of contact: he plans work, delegates it to one or two specialists, coordinates handoffs, runs and reviews the assignments, and records blockers in Communications. Workflow state is persisted in local SQLite.
+> An open-source, local-first AI workforce desktop. Coordinate a manager and specialist agents, run bounded workflows, and produce deliverables using the AI providers you choose.
 
-Each employee can use a separately configured OpenAI-compatible provider (including OpenAI, NVIDIA NIM, Ollama, and LM Studio), Anthropic Claude, or Google Gemini. Paired specialists use their own providers for a stored handoff and review. Provider calls happen when you explicitly start work or test a connection. Workers currently have no web, shell, source-file, or test tools; their outputs are generated files and they must not claim external research, code changes, or tests they did not perform.
+[![CI](https://github.com/Rockstar-Dev-Tamil/NexKore/actions/workflows/ci.yml/badge.svg)](https://github.com/Rockstar-Dev-Tamil/NexKore/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Status: Pre-release](https://img.shields.io/badge/status-pre--release-orange.svg)](docs/ROADMAP.md)
 
-## Windows prerequisites
+NexKore is in active development and is not production-ready. The desktop app combines a 3D office view with a local task workflow. Alex is the CEO's single point of contact: he plans and coordinates work, delegates to one or two specialists, records handoffs and blockers, and produces final files.
 
-- Windows 10/11 with WebView2 Runtime (normally present on supported Windows installations).
-- Node.js 20+ and npm 10+.
-- Rust stable with the MSVC toolchain (`rustup default stable-x86_64-pc-windows-msvc`) and Visual Studio Build Tools C++ workload to run or build the Tauri desktop shell.
-- Python 3.11+ is optional for the desktop shell and required for AI workflows.
+## What it does today
 
-Normal desktop use does not require administrator privileges.
+- Stores tasks, communication, artifacts, and activity in a local SQLite database.
+- Lets you configure OpenAI-compatible endpoints, including OpenAI, NVIDIA NIM, Ollama, and LM Studio, plus native Anthropic and Gemini APIs.
+- Lets each employee select a provider and model.
+- Runs bounded plans and worker handoffs through the configured models.
+- Generates `.docx`, `.xlsx`, and web-source `.zip` deliverables.
+- Stores API credentials through the operating system credential store; credentials are not written to SQLite or runtime logs.
 
-## Setup and launch
+Workers currently cannot browse the web, edit your local source checkout, execute shell commands, or run tests. Generated content must not be treated as verified code or research. See [known limitations and milestones](docs/ROADMAP.md).
+
+## Quick start
+
+On Windows, install Node.js 20+, Rust with the MSVC toolchain, and Visual Studio Build Tools with the C++ workload. Then run:
 
 ```powershell
 npm install
 npm run dev
 ```
 
-For browser-only UI development, without native storage or AI workflow commands:
+The first command installs workspace dependencies. The second runs the Tauri desktop app. For browser-only UI development, use `npm run dev:web`; native storage and AI workflow commands require the desktop shell.
 
-```powershell
-npm run dev:web
-```
+See the [installation guide](docs/INSTALLATION.md), [configuration guide](docs/CONFIGURATION.md), and [FAQ](docs/FAQ.md) for details.
 
-The first desktop launch creates the local SQLite database and employee profiles. Create a draft in **Tasks** and choose **Start with Alex**. Alex plans and runs the assignments automatically; he records any blocker in **Communications**. Final `.docx`, `.xlsx`, and web-source `.zip` files appear in **Deliverables** only after the parent work completes and the assignment is explicitly marked final in Alex's plan. Planning, research, QA, and review files are not listed as final deliverables.
+## AI provider setup
 
-## Configure an AI provider
-
-Python 3.11+ is needed for AI workflow commands. For an endpoint that uses an API key, install the optional credential-store package:
+Python 3.11+ is needed for AI workflow commands. To enable secure API-key storage, install the optional runtime dependency:
 
 ```powershell
 python -m pip install -r backend/requirements-runtime.txt
 ```
 
-Local endpoints without credentials do not need the keyring package. In **Settings**, add provider profiles and configure the provider type, base URL, model name, and API-key requirement. Then choose the provider per employee in **Employees**. Ollama uses its OpenAI-compatible API at `http://localhost:11434/v1`; NexKore does not install or start Ollama. Remote endpoints must use HTTPS. Use **Save provider**, then **Test connection** to make a real, explicit model request.
+Add providers in **Settings**, then select a provider for each employee in **Employees**. Ollama must be installed and running separately. Remote endpoints must use HTTPS. See [provider configuration](docs/CONFIGURATION.md).
 
-API credentials go through local IPC into the OS credential-store backend (Windows Credential Manager on Windows). NexKore does not save them to SQLite, the frontend after save, or logs. If no secure credential-store backend is available, NexKore refuses to store the key. Provider label, API format, endpoint, model, and key-required flag are stored in SQLite.
+## Documentation
 
-## Checks and release build
+- [Installation](docs/INSTALLATION.md)
+- [Configuration](docs/CONFIGURATION.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Roadmap and limitations](docs/ROADMAP.md)
+- [FAQ and troubleshooting](docs/FAQ.md)
+- [Security policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
+
+## Development checks
 
 ```powershell
+npm ci
 npm test
 npm run typecheck
+npm run build
 python -m pip install -r backend/requirements-dev.txt
 python -m pytest backend/tests -v
-npm run build
-npm run tauri -- build
+cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
 ```
 
-A successful Tauri build produces a Windows installer under `apps/desktop/src-tauri/target/release/bundle`. Rust/MSVC are required for native development and release builds. The Python runtime files are bundled with the app, but Python and the optional keyring package remain user-installed prerequisites for AI workflows; the UI still launches without them.
+GitHub Actions runs the JavaScript, Python, and Rust checks on pushes and pull requests. Windows release builds are attached to draft prereleases created from `v*` tags; review and publish those drafts manually.
 
-## Local data and execution boundary
+## Project status
 
-SQLite lives in the Tauri application data directory (`NexKore/nexkore.sqlite3`). Versioned migrations are applied by the native layer and the worker uses the same local database for workflow records. Generated deliverables are in the app's `artifacts` directory. Task records include one or two worker IDs and an explicit final-deliverable flag; old records are not guessed from their titles. Activity events record task creation, plan approval, assignments, run status, handoffs, artifact creation, and review decisions; they omit credentials.
+NexKore is pre-release software under active development. APIs, local database schema, workflows, and installer behavior may change. Read the [roadmap](docs/ROADMAP.md) before relying on a feature or planning an integration.
 
-The Python worker is spawned for one JSONL request at a time. It has no shell, web, or arbitrary filesystem tools. Its only writes are generated artifacts under the app's local artifacts directory. Model output is treated as untrusted text or a validated, bounded plan: assignments use one or two enabled workers, identify final files explicitly, and use backward-only dependencies. Alex automatically approves and runs the bounded plan after you start it; blockers are escalated to the CEO through Communications. Provider calls have bounded time and output limits, with at most one explicit retry after a failed run.
+## Community
 
-## Implemented / incomplete / deferred
+Use [GitHub Issues](https://github.com/Rockstar-Dev-Tamil/NexKore/issues) for reproducible bugs and feature proposals. Please do not post credentials, private data, or vulnerability details in public issues. Read the [security policy](SECURITY.md) for private reporting.
 
-- Implemented: desktop shell and office UI; local SQLite schema through migration 0004; employee-specific provider selection; OpenAI-compatible, Anthropic, and Gemini request adapters; secure keyring interface with no plaintext fallback; manager planning with validated structured output; one- or two-worker assignments with stored handoffs and paired review; automatic manager execution and blocker escalation; explicit final file flags; generated `.docx`, `.xlsx`, and web-source `.zip` files; activity feed; provider settings; JSONL worker contract.
-- Incomplete: providers and packaging have not been verified against live endpoints or a Windows release build in this session. Workers cannot edit the project checkout, browse, execute commands, or run tests. Worker process isolation relies on the current user account and dedicated app-data output directory; OS sandboxing and cancellation are not yet implemented.
-- Deferred: web research, local source-code tools, shell or test execution, task cancellation, streaming, approval policy for consequential actions, installer validation, advanced NPC animation, and model-generated parent summaries.
-
-## Project layout
-
-- `apps/desktop`: React + Vite UI and Tauri 2 Rust core.
-- `packages/contracts`: shared employee, task, event, provider, and workflow plan contracts.
-- `packages/office-3d`: reusable isometric office scene.
-- `packages/ui`: shared primitives.
-- `backend`: optional Python worker, provider adapter, and orchestrator.
-- `migrations`: versioned SQLite migrations.
-- `docs`: architecture and roadmap.
+Contributions are welcome under the [MIT License](LICENSE). Please read the [contribution guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
