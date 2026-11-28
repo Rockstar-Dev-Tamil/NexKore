@@ -183,8 +183,10 @@ class ManagerWorkflow:
             raw_assignees = item.get("assignee_ids")
             if raw_assignees is None and item.get("assignee_id"):
                 raw_assignees = [item.get("assignee_id")]
-            if not isinstance(raw_assignees, list) or not 1 <= len(raw_assignees) <= 2 or any(not isinstance(agent_id, str) or agent_id not in allowed for agent_id in raw_assignees) or len(set(raw_assignees)) != len(raw_assignees):
+            if not isinstance(raw_assignees, list) or not 1 <= len(raw_assignees) <= 2 or len(set(raw_assignees)) != len(raw_assignees):
                 raise WorkflowError("Each assignment needs one or two different enabled worker IDs.")
+            if any(not isinstance(agent_id, str) or agent_id not in allowed for agent_id in raw_assignees):
+                raise WorkflowError("Each assignment must use an available worker, not an unavailable or disabled agent.")
             assignee = raw_assignees[0]
             final_deliverable = item.get("final_deliverable")
             if type(final_deliverable) is not bool:

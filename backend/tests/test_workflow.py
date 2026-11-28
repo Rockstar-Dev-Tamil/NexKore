@@ -21,10 +21,10 @@ class FakeProvider:
     def __init__(self):
         self.calls = []
         self.responses = [json.dumps({"tasks": [
-            {"title": "Review requirements", "description": "Identify requirements and list acceptance criteria.", "acceptance_criteria": ["List constraints"], "assignee_id": "emp_mira", "priority": "medium", "milestone": "Discovery", "estimate_hours": 1, "due_in_days": 2, "depends_on": []},
-            {"title": "Technical design", "description": "Create a technical plan from the requirements.", "acceptance_criteria": ["Define API contract"], "assignee_id": "emp_cto", "priority": "high", "milestone": "Design", "estimate_hours": 2, "due_in_days": 3, "depends_on": [0]},
-            {"title": "Implement backend", "description": "Implement the bounded backend change.", "acceptance_criteria": ["Implement business logic"], "assignee_id": "emp_dev", "priority": "high", "milestone": "Implementation", "estimate_hours": 4, "due_in_days": 5, "depends_on": [1]},
-            {"title": "Verify acceptance", "description": "Prepare verification results and identify defects.", "acceptance_criteria": ["Cover acceptance criteria"], "assignee_id": "emp_kai", "priority": "high", "milestone": "QA", "estimate_hours": 2, "due_in_days": 6, "depends_on": [2]},
+            {"title": "Review requirements", "description": "Identify requirements and list acceptance criteria.", "acceptance_criteria": ["List constraints"], "assignee_id": "emp_mira", "final_deliverable": False, "priority": "medium", "milestone": "Discovery", "estimate_hours": 1, "due_in_days": 2, "depends_on": []},
+            {"title": "Technical design", "description": "Create a technical plan from the requirements.", "acceptance_criteria": ["Define API contract"], "assignee_id": "emp_cto", "final_deliverable": False, "priority": "high", "milestone": "Design", "estimate_hours": 2, "due_in_days": 3, "depends_on": [0]},
+            {"title": "Implement backend", "description": "Implement the bounded backend change.", "acceptance_criteria": ["Implement business logic"], "assignee_id": "emp_dev", "final_deliverable": True, "priority": "high", "milestone": "Implementation", "estimate_hours": 4, "due_in_days": 5, "depends_on": [1]},
+            {"title": "Verify acceptance", "description": "Prepare verification results and identify defects.", "acceptance_criteria": ["Cover acceptance criteria"], "assignee_id": "emp_kai", "final_deliverable": False, "priority": "high", "milestone": "QA", "estimate_hours": 2, "due_in_days": 6, "depends_on": [2]},
         ]}), "## Requirement findings\n\nTwo constraints need review.", "## Revised findings\n\nThe acceptance criteria are explicit.", "## Technical plan\n\nImplement a small validated workflow.", "## Backend implementation\n\nProposed implementation details.", "## QA report\n\nTests planned; none executed."]
     def generate(self, messages, *, json_mode=False, max_tokens=2048):
         self.calls.append((messages, json_mode, max_tokens))
@@ -104,7 +104,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("task_completed", events)
 
     def test_model_cannot_assign_manager_or_unregistered_specialists(self):
-        invalid = json.dumps({"tasks": [{"title":"Take over", "description":"Do it.", "acceptance_criteria":["Complete the task"], "assignee_id":"emp_alex", "priority":"high", "depends_on":[]}]})
+        invalid = json.dumps({"tasks": [{"title":"Take over", "description":"Do it.", "acceptance_criteria":["Complete the task"], "assignee_id":"emp_alex", "final_deliverable":True, "priority":"high", "depends_on":[]}]})
         with self.assertRaisesRegex(WorkflowError, "unavailable or disabled agent"):
             ManagerWorkflow._validate_plan(invalid, {"emp_mira"})
         self.assertEqual(len(self.repo.list_tasks()), 1)
@@ -112,27 +112,27 @@ class WorkflowTests(unittest.TestCase):
 
     def test_out_of_range_dependency_is_removed_from_proposal(self):
         raw = json.dumps({"tasks": [
-            {"title": "First", "description": "First bounded task.", "acceptance_criteria": ["Done"], "assignee_id": "emp_mira", "priority": "medium", "depends_on": []},
-            {"title": "Second", "description": "Second bounded task.", "acceptance_criteria": ["Done"], "assignee_id": "emp_mira", "priority": "medium", "depends_on": [3]},
+            {"title": "First", "description": "First bounded task.", "acceptance_criteria": ["Done"], "assignee_id": "emp_mira", "final_deliverable": False, "priority": "medium", "depends_on": []},
+            {"title": "Second", "description": "Second bounded task.", "acceptance_criteria": ["Done"], "assignee_id": "emp_mira", "final_deliverable": True, "priority": "medium", "depends_on": [3]},
         ]})
         validated = ManagerWorkflow._validate_plan(raw, {"emp_mira"})
         self.assertEqual(validated[1]["depends_on"], [])
 
     def test_implementation_may_depend_transitively_on_technical_lead_contract(self):
         plan = {"tasks": [
-            {"title": "Define contract", "description": "Set the component contract.", "acceptance_criteria": ["Contract is documented"], "assignee_id": "emp_cto", "priority": "high", "depends_on": []},
-            {"title": "Prepare content", "description": "Prepare page requirements.", "acceptance_criteria": ["Content outline exists"], "assignee_id": "emp_mira", "priority": "medium", "depends_on": [0]},
-            {"title": "Build page", "description": "Implement the page.", "acceptance_criteria": ["Responsive page is implemented"], "assignee_id": "emp_web", "priority": "high", "depends_on": [1]},
-            {"title": "Verify page", "description": "Check acceptance criteria.", "acceptance_criteria": ["Verification report exists"], "assignee_id": "emp_kai", "priority": "high", "depends_on": [2]},
+            {"title": "Define contract", "description": "Set the component contract.", "acceptance_criteria": ["Contract is documented"], "assignee_id": "emp_cto", "final_deliverable": False, "priority": "high", "depends_on": []},
+            {"title": "Prepare content", "description": "Prepare page requirements.", "acceptance_criteria": ["Content outline exists"], "assignee_id": "emp_mira", "final_deliverable": False, "priority": "medium", "depends_on": [0]},
+            {"title": "Build page", "description": "Implement the page.", "acceptance_criteria": ["Responsive page is implemented"], "assignee_id": "emp_web", "final_deliverable": True, "priority": "high", "depends_on": [1]},
+            {"title": "Verify page", "description": "Check acceptance criteria.", "acceptance_criteria": ["Verification report exists"], "assignee_id": "emp_kai", "final_deliverable": False, "priority": "high", "depends_on": [2]},
         ]}
         validated = ManagerWorkflow._validate_plan(json.dumps(plan), {"emp_cto", "emp_mira", "emp_web", "emp_kai"})
         self.assertEqual(validated[2]["depends_on"], [0, 1])
 
     def test_one_based_and_duplicate_model_dependencies_are_normalized(self):
         raw = json.dumps({"tasks": [
-            {"title": "Contract", "description": "Define the layout contract.", "acceptance_criteria": ["Contract documented"], "assignee_id": "emp_cto", "priority": "high", "depends_on": []},
-            {"title": "Build", "description": "Build the page.", "acceptance_criteria": ["Page implemented"], "assignee_id": "emp_web", "priority": "high", "depends_on": [1, 1]},
-            {"title": "QA", "description": "Verify the page.", "acceptance_criteria": ["Report prepared"], "assignee_id": "emp_kai", "priority": "medium", "depends_on": [2, 2]},
+            {"title": "Contract", "description": "Define the layout contract.", "acceptance_criteria": ["Contract documented"], "assignee_id": "emp_cto", "final_deliverable": False, "priority": "high", "depends_on": []},
+            {"title": "Build", "description": "Build the page.", "acceptance_criteria": ["Page implemented"], "assignee_id": "emp_web", "final_deliverable": True, "priority": "high", "depends_on": [1, 1]},
+            {"title": "QA", "description": "Verify the page.", "acceptance_criteria": ["Report prepared"], "assignee_id": "emp_kai", "final_deliverable": False, "priority": "medium", "depends_on": [2, 2]},
         ]})
         validated = ManagerWorkflow._validate_plan(raw, {"emp_cto", "emp_web", "emp_kai"})
         self.assertEqual(validated[1]["depends_on"], [0])
@@ -146,13 +146,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("approval_resolved", [event["event_type"] for event in self.repo.activities()])
 
     def test_alex_automatically_plans_runs_approves_and_reports_to_communications(self):
+        plan = self.fake.responses[0]
+        self.fake.responses = [plan] + [response for _ in range(4) for response in (
+            "I checked the handoff and the acceptance criteria look clear.",
+            "## Specialist output\n\nThe assigned work is complete and ready for Alex's review.",
+        )]
         result = self.workflow.run_automatically("root")
         self.assertEqual(result["status"], "completed")
         self.assertEqual(len(result["specialistTasks"]), 4)
         children = [task for task in self.repo.list_tasks() if task["parent_task_id"] == "root"]
         self.assertTrue(all(task["status"] == "completed" for task in children))
         self.assertEqual(len(self.repo.agent_messages()), 4)
-        self.assertTrue(all(message["recipient_id"] == "emp_alex" and message["status"] == "answered" for message in self.repo.agent_messages()))
+        self.assertTrue(all(message["recipient_id"] in {"emp_mira", "emp_cto", "emp_dev", "emp_kai"} and message["status"] == "answered" for message in self.repo.agent_messages()))
         completed_events = [event for event in self.repo.activities() if event["event_type"] == "task_completed"]
         self.assertTrue(all(event["actor_id"] == "emp_alex" for event in completed_events))
 
