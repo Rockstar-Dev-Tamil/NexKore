@@ -1,0 +1,24 @@
+{
+  "name": "nexkore",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/desktop",
+    "packages/contracts",
+    "packages/office-3d",
+    "packages/ui"
+  ],
+  "scripts": {
+    "dev": "npm --workspace apps/desktop run tauri:dev",
+    "dev:web": "npm --workspace apps/desktop run dev",
+    "build": "npm --workspace apps/desktop run build",
+    "test": "npm --workspace apps/desktop run test",
+    "typecheck": "npm --workspace apps/desktop run typecheck",
+    "tauri": "npm --workspace apps/desktop run tauri"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "^5.0.5"
+  }
+}
