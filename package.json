@@ -18,7 +18,7 @@
     "tauri": "npm --workspace apps/desktop run tauri"
   },
   "devDependencies": {
-    "typescript": "^5.8.3",
+    "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   }
 }
