@@ -1,1 +1,1 @@
-{"name":"@nexkore/office-3d","version":"0.1.0","type":"module","main":"./src/index.tsx","exports":"./src/index.tsx","dependencies":{"@react-three/drei":"^10.0.0","@react-three/fiber":"^9.1.0","lucide-react":"^0.468.0","react":"^19.0.0","three":"^0.174.0","three-stdlib":"^2.35.6"}}
+{"name":"@nexkore/office-3d","version":"0.1.0","type":"module","main":"./src/index.tsx","exports":"./src/index.tsx","dependencies":{"@react-three/drei":"^10.0.0","@react-three/fiber":"^9.1.0","lucide-react":"^0.468.0","react":"^19.0.0","three":"^0.187.0","three-stdlib":"^2.35.6"}}
